@@ -42,9 +42,9 @@ jobs:
                       {
                           await Task.Delay(600);
                           var input = window.GetVisualDescendants().OfType<TextBox>().Single();
-                          Button Button(string title) => window.GetVisualDescendants().OfType<Button>()
+                          Button FindButton(string title) => window.GetVisualDescendants().OfType<Button>()
                               .Single(item => Equals(item.Content, title));
-                          void Click(string title) => Button(title).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                          void Click(string title) => FindButton(title).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                           bool HasText(string text) => window.GetVisualDescendants().OfType<TextBlock>()
                               .Any(item => item.Text == text);
                           CheckBox[] Rows() => window.GetVisualDescendants().OfType<CheckBox>().ToArray();
