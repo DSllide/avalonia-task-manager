@@ -15,33 +15,89 @@ jobs:
           dotnet-version: '8.0.x'
       - run: dotnet build TaskManager.csproj -c Release
       - if: runner.os == 'Linux'
-        name: Capture the running application
+        name: Exercise the window and capture its visible state
         shell: bash
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth xdotool xclip imagemagick fonts-dejavu-core
-          xvfb-run -a -s '-screen 0 1280x900x24' bash <<'BASH'
-          set -euo pipefail
-          dotnet bin/Release/net8.0/TaskManager.dll &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
-          window=$(timeout 30 xdotool search --sync --onlyvisible --name '^Менеджер завдань$' | head -n 1)
-          xdotool windowfocus --sync "$window"
-          sleep 1
-          add_task() {
-            printf '%s' "$1" | xclip -selection clipboard -in >/dev/null 2>&1
-            xdotool key ctrl+v
-            sleep 0.2
-            xdotool key Return
-            sleep 0.3
+          sudo apt-get install -y xvfb xauth fonts-dejavu-core
+          sed -i 's/desktop.MainWindow = new MainWindow();/desktop.MainWindow = DesktopVerification.Create(desktop);/' Program.cs
+          cat > DesktopVerification.cs <<'CS'
+          using Avalonia;
+          using Avalonia.Controls;
+          using Avalonia.Controls.ApplicationLifetimes;
+          using Avalonia.Interactivity;
+          using Avalonia.Media.Imaging;
+          using Avalonia.VisualTree;
+
+          namespace TaskManager;
+
+          internal static class DesktopVerification
+          {
+              internal static MainWindow Create(IClassicDesktopStyleApplicationLifetime lifetime)
+              {
+                  var window = new MainWindow();
+                  window.Opened += async (_, _) =>
+                  {
+                      try
+                      {
+                          await Task.Delay(600);
+                          var input = window.GetVisualDescendants().OfType<TextBox>().Single();
+                          Button Button(string title) => window.GetVisualDescendants().OfType<Button>()
+                              .Single(item => Equals(item.Content, title));
+                          void Click(string title) => Button(title).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                          bool HasText(string text) => window.GetVisualDescendants().OfType<TextBlock>()
+                              .Any(item => item.Text == text);
+                          CheckBox[] Rows() => window.GetVisualDescendants().OfType<CheckBox>().ToArray();
+
+                          Click("Додати");
+                          Require(HasText("Введіть назву завдання."), "empty title");
+                          input.Text = "Підготувати практичну роботу";
+                          Click("Додати");
+                          input.Text = "Перевірити лічильник завдань";
+                          Click("Додати");
+                          await Task.Delay(250);
+                          Require(Rows().Length == 2 && HasText("Невиконані завдання: 2"), "add two tasks");
+
+                          Rows()[0].IsChecked = true;
+                          Require(HasText("Невиконані завдання: 1"), "complete task");
+                          Rows()[0].IsChecked = false;
+                          Require(HasText("Невиконані завдання: 2"), "reopen task");
+                          Rows()[0].IsChecked = true;
+
+                          input.Text = "Тимчасове завдання";
+                          Click("Додати");
+                          Click("Видалити вибране");
+                          await Task.Delay(350);
+                          Require(Rows().Length == 2 && HasText("Невиконані завдання: 1"), "delete selected task");
+                          Require(!HasText("Тимчасове завдання"), "remove deleted title");
+
+                          var size = PixelSize.FromSize(window.ClientSize, 1);
+                          using var screenshot = new RenderTargetBitmap(size);
+                          screenshot.Render(window);
+                          screenshot.Save("task-manager.png");
+                          Console.WriteLine("PASS: add, complete, reopen, delete, empty title and counter.");
+                          lifetime.Shutdown(0);
+                      }
+                      catch (Exception error)
+                      {
+                          Console.Error.WriteLine(error);
+                          lifetime.Shutdown(1);
+                      }
+                  };
+                  return window;
+              }
+
+              private static void Require(bool correct, string scenario)
+              {
+                  if (!correct)
+                      throw new InvalidOperationException("Desktop verification failed: " + scenario);
+              }
           }
-          add_task 'Підготувати практичну роботу'
-          add_task 'Перевірити лічильник завдань'
-          xdotool mousemove --window "$window" 45 155 click 1
-          xdotool mousemove --window "$window" 670 450
-          sleep 0.4
-          import -window "$window" task-manager.png
-          BASH
+          CS
+          timeout 45 xvfb-run -a dotnet run --project TaskManager.csproj -c Release --no-restore
+          echo SCREENSHOT_BEGIN
+          base64 -w 1000 task-manager.png
+          echo SCREENSHOT_END
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
