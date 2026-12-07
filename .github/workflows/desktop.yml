@@ -1,0 +1,49 @@
+name: Verify Avalonia desktop
+on: [push]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build TaskManager.csproj -c Release
+      - if: runner.os == 'Linux'
+        name: Capture the running application
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth xdotool xclip imagemagick fonts-dejavu-core
+          xvfb-run -a -s '-screen 0 1280x900x24' bash <<'BASH'
+          set -euo pipefail
+          dotnet bin/Release/net8.0/TaskManager.dll &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          window=$(timeout 30 xdotool search --sync --onlyvisible --name '^Менеджер завдань$' | head -n 1)
+          xdotool windowfocus --sync "$window"
+          sleep 1
+          add_task() {
+            printf '%s' "$1" | xclip -selection clipboard -in >/dev/null 2>&1
+            xdotool key ctrl+v
+            sleep 0.2
+            xdotool key Return
+            sleep 0.3
+          }
+          add_task 'Підготувати практичну роботу'
+          add_task 'Перевірити лічильник завдань'
+          xdotool mousemove --window "$window" 45 155 click 1
+          xdotool mousemove --window "$window" 670 450
+          sleep 0.4
+          import -window "$window" task-manager.png
+          BASH
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: task-manager-screenshot
+          path: task-manager.png
