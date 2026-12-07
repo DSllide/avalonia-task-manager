@@ -62,7 +62,8 @@ public sealed class MainWindow : Window
         form.Children.Add(addButton);
 
         taskList.ItemsSource = board.Tasks;
-        taskList.ItemTemplate = new FuncDataTemplate<TaskItem>((task, _) => CreateTaskRow(task));
+        taskList.ItemTemplate = new FuncDataTemplate<TaskItem>((task, _) =>
+            task is null ? null : CreateTaskRow(task));
         var listPanel = new Border
         {
             Background = Brushes.White,
