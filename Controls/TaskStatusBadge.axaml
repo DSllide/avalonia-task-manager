@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="TaskManager.Controls.TaskStatusBadge"
+             x:Name="Root"
+             x:CompileBindings="False">
+  <UserControl.Styles>
+    <Style Selector="Border.status">
+      <Setter Property="Background" Value="#E8EEF6" />
+    </Style>
+    <Style Selector="Border.status.completed">
+      <Setter Property="Background" Value="#D9F2E5" />
+    </Style>
+    <Style Selector="Border.status TextBlock">
+      <Setter Property="Text" Value="Не виконано" />
+      <Setter Property="Foreground" Value="#334A63" />
+    </Style>
+    <Style Selector="Border.status.completed TextBlock">
+      <Setter Property="Text" Value="Виконано" />
+      <Setter Property="Foreground" Value="#176044" />
+    </Style>
+  </UserControl.Styles>
+  <Border Classes="status" Classes.completed="{Binding IsCompleted, ElementName=Root}"
+          CornerRadius="12" MinWidth="98" Padding="9,4">
+    <TextBlock HorizontalAlignment="Center" FontSize="13" />
+  </Border>
+</UserControl>

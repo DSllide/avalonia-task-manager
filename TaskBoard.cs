@@ -1,11 +1,27 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 
 namespace TaskManager;
 
-internal sealed class TaskItem(string title)
+internal sealed class TaskItem(string title) : INotifyPropertyChanged
 {
+    private bool isCompleted;
+
     public string Title { get; } = title;
-    public bool IsCompleted { get; internal set; }
+    public bool IsCompleted
+    {
+        get => isCompleted;
+        internal set
+        {
+            if (isCompleted == value)
+                return;
+
+            isCompleted = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsCompleted)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 internal sealed class TaskBoard

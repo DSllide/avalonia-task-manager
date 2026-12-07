@@ -1,0 +1,21 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:TaskManager.Controls"
+             x:Class="TaskManager.Controls.TaskItemControl"
+             x:Name="Root"
+             x:CompileBindings="False">
+  <Border Background="#F7FAFD" BorderBrush="#D8E2EC" BorderThickness="1"
+          CornerRadius="8" Padding="12" Margin="2">
+    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="12">
+      <TextBlock Text="{Binding TaskTitle, ElementName=Root}" Foreground="#182B41"
+                 FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+      <CheckBox Grid.Column="1" Content="Виконано"
+                IsChecked="{Binding IsCompleted, ElementName=Root, Mode=OneWay}"
+                Click="OnCompletionClick" VerticalAlignment="Center" />
+      <local:TaskStatusBadge Grid.Column="2" VerticalAlignment="Center"
+                             IsCompleted="{Binding IsCompleted, ElementName=Root}" />
+      <Button Grid.Column="3" Content="Видалити" Click="OnDeleteClick"
+              VerticalAlignment="Center" />
+    </Grid>
+  </Border>
+</UserControl>

@@ -1,4 +1,4 @@
-name: Verify Avalonia desktop
+name: Verify PR16 Avalonia controls
 on: [push]
 permissions:
   contents: read
@@ -22,12 +22,14 @@ jobs:
           sudo apt-get install -y xvfb xauth fonts-dejavu-core
           sed -i 's/desktop.MainWindow = new MainWindow();/desktop.MainWindow = DesktopVerification.Create(desktop);/' Program.cs
           cat > DesktopVerification.cs <<'CS'
+          using System.Reflection;
           using Avalonia;
           using Avalonia.Controls;
           using Avalonia.Controls.ApplicationLifetimes;
           using Avalonia.Interactivity;
           using Avalonia.Media.Imaging;
           using Avalonia.VisualTree;
+          using TaskManager.Controls;
 
           namespace TaskManager;
 
@@ -42,40 +44,47 @@ jobs:
                       {
                           await Task.Delay(600);
                           var input = window.GetVisualDescendants().OfType<TextBox>().Single();
-                          Button FindButton(string title) => window.GetVisualDescendants().OfType<Button>()
-                              .Single(item => Equals(item.Content, title));
-                          void Click(string title) => FindButton(title).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                          bool HasText(string text) => window.GetVisualDescendants().OfType<TextBlock>()
-                              .Any(item => item.Text == text);
-                          CheckBox[] Rows() => window.GetVisualDescendants().OfType<CheckBox>().ToArray();
+                          var add = FindButton(window, "Додати");
+                          Click(add);
+                          Require(HasText(window, "Введіть назву завдання."), "empty name");
+                          input.Text = "Підготувати конспект";
+                          Click(add);
+                          input.Text = "Зробити практичну";
+                          Click(add);
 
-                          Click("Додати");
-                          Require(HasText("Введіть назву завдання."), "empty title");
-                          input.Text = "Підготувати практичну роботу";
-                          Click("Додати");
-                          input.Text = "Перевірити лічильник завдань";
-                          Click("Додати");
                           await Task.Delay(250);
-                          Require(Rows().Length == 2 && HasText("Невиконані завдання: 2"), "add two tasks");
+                          var rows = window.GetVisualDescendants().OfType<TaskItemControl>().ToArray();
+                          Require(rows.Length == 2, "two TaskItemControl instances");
+                          var first = rows.Single(row => row.TaskTitle == "Підготувати конспект");
+                          var second = rows.Single(row => row.TaskTitle == "Зробити практичну");
+                          Require(HasText(first, "Підготувати конспект") && HasText(second, "Зробити практичну"), "title bindings");
+                          var firstBadge = first.GetVisualDescendants().OfType<TaskStatusBadge>().Single();
+                          var secondBadge = second.GetVisualDescendants().OfType<TaskStatusBadge>().Single();
+                          Require(HasText(firstBadge, "Не виконано") && HasText(secondBadge, "Не виконано"), "two pending badges");
+                          Require(HasText(window, "Невиконані завдання: 2"), "counter after addition");
 
-                          Rows()[0].IsChecked = true;
-                          Require(HasText("Невиконані завдання: 1"), "complete task");
-                          Rows()[0].IsChecked = false;
-                          Require(HasText("Невиконані завдання: 2"), "reopen task");
-                          Rows()[0].IsChecked = true;
+                          var checkBox = first.GetVisualDescendants().OfType<CheckBox>().Single();
+                          var activateCheckBox = typeof(CheckBox).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)
+                              ?? throw new InvalidOperationException("Checkbox activation method not found");
+                          activateCheckBox.Invoke(checkBox, null);
+                          await Task.Delay(250);
+                          Require(first.IsCompleted && firstBadge.IsCompleted && HasText(firstBadge, "Виконано"), "complete first task");
+                          Require(!second.IsCompleted && !secondBadge.IsCompleted && HasText(secondBadge, "Не виконано"), "second task unchanged");
+                          Require(HasText(window, "Невиконані завдання: 1"), "counter after completion");
 
-                          input.Text = "Тимчасове завдання";
-                          Click("Додати");
-                          Click("Видалити вибране");
-                          await Task.Delay(350);
-                          Require(Rows().Length == 2 && HasText("Невиконані завдання: 1"), "delete selected task");
-                          Require(!HasText("Тимчасове завдання"), "remove deleted title");
+                          using (var screenshot = new RenderTargetBitmap(PixelSize.FromSize(window.ClientSize, 1)))
+                          {
+                              screenshot.Render(window);
+                              screenshot.Save("praktychna-16.png");
+                          }
 
-                          var size = PixelSize.FromSize(window.ClientSize, 1);
-                          using var screenshot = new RenderTargetBitmap(size);
-                          screenshot.Render(window);
-                          screenshot.Save("task-manager.png");
-                          Console.WriteLine("PASS: add, complete, reopen, delete, empty title and counter.");
+                          Click(FindButton(second, "Видалити"));
+                          await Task.Delay(300);
+                          var remaining = window.GetVisualDescendants().OfType<TaskItemControl>().ToArray();
+                          Require(remaining.Length == 1 && remaining[0].TaskTitle == "Підготувати конспект" &&
+                              remaining[0].IsCompleted, "delete only the second row");
+                          Require(HasText(window, "Невиконані завдання: 0"), "counter after deletion");
+                          Console.WriteLine("PASS: blank title, two controls, two badges, status isolation, row deletion and counter.");
                           lifetime.Shutdown(0);
                       }
                       catch (Exception error)
@@ -87,6 +96,14 @@ jobs:
                   return window;
               }
 
+              private static Button FindButton(Visual parent, string title) =>
+                  parent.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, title));
+
+              private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+              private static bool HasText(Visual parent, string text) =>
+                  parent.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == text);
+
               private static void Require(bool correct, string scenario)
               {
                   if (!correct)
@@ -96,10 +113,10 @@ jobs:
           CS
           timeout 45 xvfb-run -a dotnet run --project TaskManager.csproj -c Release --no-restore
           echo SCREENSHOT_BEGIN
-          base64 -w 1000 task-manager.png
+          base64 -w 1000 praktychna-16.png
           echo SCREENSHOT_END
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: task-manager-screenshot
-          path: task-manager.png
+          name: praktychna-16-screenshot
+          path: praktychna-16.png

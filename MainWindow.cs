@@ -1,10 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
+using TaskManager.Controls;
 
 namespace TaskManager;
 
@@ -28,14 +31,13 @@ public sealed class MainWindow : Window
         MinHeight = 20,
         TextWrapping = TextWrapping.Wrap
     };
-    private readonly Button deleteButton = new() { Content = "Видалити вибране", IsEnabled = false };
 
     public MainWindow()
     {
         Title = "Менеджер завдань";
-        Width = 680;
+        Width = 820;
         Height = 465;
-        MinWidth = 420;
+        MinWidth = 620;
         MinHeight = 360;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = new SolidColorBrush(Color.Parse("#F1F5F9"));
@@ -62,6 +64,11 @@ public sealed class MainWindow : Window
         form.Children.Add(addButton);
 
         taskList.ItemsSource = board.Tasks;
+        taskList.Background = Brushes.Transparent;
+        taskList.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
+        {
+            Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) }
+        });
         taskList.ItemTemplate = new FuncDataTemplate<TaskItem>((task, _) =>
             task is null ? null : CreateTaskRow(task));
         var listPanel = new Border
@@ -74,14 +81,7 @@ public sealed class MainWindow : Window
             Child = taskList
         };
 
-        var footer = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            Margin = new Thickness(0, 14, 0, 0)
-        };
-        footer.Children.Add(remaining);
-        Grid.SetColumn(deleteButton, 1);
-        footer.Children.Add(deleteButton);
+        remaining.Margin = new Thickness(0, 14, 0, 0);
 
         var page = new Grid
         {
@@ -96,33 +96,39 @@ public sealed class MainWindow : Window
         page.Children.Add(errorMessage);
         Grid.SetRow(listPanel, 3);
         page.Children.Add(listPanel);
-        Grid.SetRow(footer, 4);
-        page.Children.Add(footer);
+        Grid.SetRow(remaining, 4);
+        page.Children.Add(remaining);
         Content = page;
 
         addButton.Click += OnAddClick;
-        deleteButton.Click += OnDeleteClick;
         taskInput.KeyDown += OnInputKeyDown;
-        taskList.SelectionChanged += OnSelectionChanged;
         Opened += (_, _) => taskInput.Focus();
         UpdateRemaining();
     }
 
-    private CheckBox CreateTaskRow(TaskItem task)
+    private TaskItemControl CreateTaskRow(TaskItem task)
     {
-        var checkBox = new CheckBox
+        var row = new TaskItemControl { TaskTitle = task.Title };
+        row.Bind(TaskItemControl.IsCompletedProperty, new Binding(nameof(TaskItem.IsCompleted))
         {
-            Content = new TextBlock { Text = task.Title, TextWrapping = TextWrapping.Wrap },
-            IsChecked = task.IsCompleted
-        };
-        checkBox.IsCheckedChanged += (_, _) =>
+            Source = task,
+            Mode = BindingMode.OneWay
+        });
+
+        row.CompletionChanged += completed =>
         {
-            board.SetCompleted(task, checkBox.IsChecked == true);
-            taskList.SelectedItem = task;
+            board.SetCompleted(task, completed);
             errorMessage.Text = "";
             UpdateRemaining();
         };
-        return checkBox;
+        row.DeleteRequested += () =>
+        {
+            board.Remove(task);
+            errorMessage.Text = "";
+            UpdateRemaining();
+        };
+
+        return row;
     }
 
     private void OnAddClick(object? sender, RoutedEventArgs e) => AddTask();
@@ -141,7 +147,6 @@ public sealed class MainWindow : Window
         try
         {
             var task = board.Add(taskInput.Text);
-            taskList.SelectedItem = task;
             taskList.ScrollIntoView(task);
             taskInput.Clear();
             errorMessage.Text = "";
@@ -153,21 +158,6 @@ public sealed class MainWindow : Window
         }
 
         taskInput.Focus();
-    }
-
-    private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        deleteButton.IsEnabled = taskList.SelectedItem is TaskItem;
-    }
-
-    private void OnDeleteClick(object? sender, RoutedEventArgs e)
-    {
-        if (taskList.SelectedItem is TaskItem task)
-        {
-            board.Remove(task);
-            errorMessage.Text = "";
-            UpdateRemaining();
-        }
     }
 
     private void UpdateRemaining() => remaining.Text = $"Невиконані завдання: {board.Remaining}";
